@@ -1,0 +1,30 @@
+# Local toolchains and generated Android resources
+/_sdk/
+/android/assets/
+/android/res/mipmap-*/ic_launcher*.png
+
+# APKs, signing material, local build version and logs
+/dist/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+.env
+.env.*
+
+# Local previews and one-time migration utilities
+/shots/*
+!/shots/clock-119-light.png
+!/shots/clock-119-dark.png
+/tools/finalize-*.py
+/tools/update-*.py
+/tools/preview-clock-*.py
+/tools/shot.ps1
+/tools/verify-release.py
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
