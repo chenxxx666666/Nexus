@@ -183,7 +183,7 @@
   .search-area { animation-delay: 28ms; }
   .tiles { animation-delay: 52ms; }
 
-  /* 桌面时钟的蓝色仅裁到字形；柔光用文字阴影，整字不加模糊。 */
+  /* 半透明白色高光叠在蓝色字形内，露出上沿和细蓝边。 */
   .clock {
     display: flex;
     justify-content: center;
@@ -206,7 +206,8 @@
       -webkit-background-clip: text;
       background-clip: text;
       -webkit-text-fill-color: transparent;
-      text-shadow: 0 0.0256em 0.064em rgba(0, 94, 215, .09);
+      text-shadow: 0 .0064em .0128em rgba(255, 255, 255, .8),
+        0 .0256em .064em rgba(0, 0, 0, .06);
     }
   }
 
@@ -222,7 +223,7 @@
   .date {
     display: block;
     margin-top: 10px;
-    color: var(--muted);
+    color: var(--faint);
     font-size: 13.5px;
     font-weight: 500;
   }
@@ -446,10 +447,14 @@
     border-color: rgba(var(--night-ink, 115,194,255), .15);
     box-shadow: none;
   }
-  .tile[data-tone="rose"] { --ink: 201,55,102; --night-ink: 255,141,179; }
-  .tile[data-tone="teal"] { --ink: 0,124,115; --night-ink: 86,214,198; }
-  .tile[data-tone="amber"] { --ink: 168,91,4; --night-ink: 255,187,95; }
-  .tile[data-tone="slate"] { --ink: 49,62,83; --night-ink: 208,216,230; }
+  [data-tone="blue"] { --ink: 0,105,224; --night-ink: 115,194,255; }
+  [data-tone="rose"] { --ink: 201,55,102; --night-ink: 255,141,179; }
+  [data-tone="teal"] { --ink: 0,124,115; --night-ink: 86,214,198; }
+  [data-tone="amber"] { --ink: 168,91,4; --night-ink: 255,187,95; }
+  [data-tone="slate"] { --ink: 49,62,83; --night-ink: 208,216,230; }
+  .tile-icon[data-tone], .tile[data-tone] .tile-icon {
+    transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+  }
 
   .tile-label {
     max-width: 100%;
@@ -666,6 +671,34 @@
   }
 
   .field input:focus { border-color: var(--blue-line); box-shadow: 0 0 0 3px var(--focus-ring); }
+
+  .editor-title { display: flex; align-items: center; gap: 10px; }
+  .editor-title h2 { margin: 0; }
+  .tone-picker { margin: 16px 0 0; padding: 0; min-width: 0; border: 0; }
+  .tone-picker legend { padding: 0; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .tone-options { display: flex; margin-top: 4px; }
+  .tone-choice {
+    position: relative; flex: 1; padding: 7px 0 2px; text-align: center; cursor: pointer;
+    color: var(--faint); font-size: 12px; touch-action: manipulation;
+  }
+  .tone-dot {
+    display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+    margin: 0 auto 7px; background: rgb(var(--ink, 0,105,224)); color: white;
+    box-shadow: 0 0 0 1px var(--tile-border); transition: box-shadow 160ms var(--ease);
+  }
+  .tone-dot[data-tone="auto"] {
+    background: linear-gradient(135deg, #c93766, #0069e0);
+    background: conic-gradient(#c93766 25%, #e58921 25% 50%, #313e53 50% 75%, #0069e0 75%);
+  }
+  .tone-dot svg { opacity: 0; transform: scale(.7); transition: opacity 130ms ease, transform 160ms var(--ease); }
+  .tone-choice input:checked + .tone-dot { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--blue); }
+  .tone-choice input:checked + .tone-dot svg { opacity: 1; transform: none; }
+  .tone-choice input:checked ~ .tone-name { color: var(--blue); font-weight: 600; }
+  .tone-choice input:focus-visible + .tone-dot { outline: 2px solid var(--text); outline-offset: 6px; }
+  @media (max-height: 520px) {
+    .sheet form .field, .tone-picker, .sheet form .sheet-actions { margin-top: 10px; }
+    .sheet form .field input, .sheet form .btn { height: 44px; }
+  }
 
   .sheet-actions { display: flex; gap: 10px; margin-top: 20px; }
 
@@ -1269,13 +1302,35 @@
      快捷卡片数据
      ========================================================= */
   var shortcuts = [];
+  var toneLabels = { rose: '红色', slate: '黑色', blue: '蓝色', amber: '橙色' };
+  var manualTones = Object.keys(toneLabels);
+
+  // No override means the same per-domain color as older shortcuts and backups.
+  function setShortcutTone(item, tone) {
+    if (manualTones.indexOf(tone) !== -1) item.tone = tone;
+    else delete item.tone;
+    return item;
+  }
+
+  function automaticTone(url) {
+    if (!url) return 'blue';
+    var host = hostOf(url);
+    if (/bilibili|nowcoder/.test(host)) return 'rose';
+    if (/github/.test(host)) return 'slate';
+    if (/deepseek|henu/.test(host)) return 'blue';
+    if (/leetcode|chaoxing/.test(host)) return 'amber';
+    var tones = ['blue', 'teal', 'slate', 'rose', 'amber'];
+    var seed = 0;
+    for (var i = 0; i < host.length; i++) seed = (seed * 31 + host.charCodeAt(i)) >>> 0;
+    return tones[seed % tones.length];
+  }
 
   function sanitizeShortcut(item) {
     if (!item || typeof item.name !== 'string' || typeof item.url !== 'string') return null;
     var name = item.name.trim().replace(/\s+/g, ' ').slice(0, 30);
     var url = normalizeUrl(item.url);
     if (!name || !url) return null;
-    return { name: name, url: url };
+    return setShortcutTone({ name: name, url: url }, item.tone);
   }
 
   function parseShortcutList(raw) {
@@ -1398,16 +1453,10 @@
     return chars.length ? chars[0].toUpperCase() : '•';
   }
 
-  function buildTile(item) {
+  function buildTile(item, tone) {
     var tile = document.createElement('div');
     tile.className = 'tile';
     tile.setAttribute('data-url', item.url);
-    var tones = ['blue', 'teal', 'slate', 'rose', 'amber'];
-    var host = hostOf(item.url);
-    var seed = 0;
-    for (var i = 0; i < host.length; i++) seed = (seed * 31 + host.charCodeAt(i)) >>> 0;
-    var tone = /bilibili|nowcoder/.test(host) ? 'rose' : /github/.test(host) ? 'slate' :
-      /deepseek|henu/.test(host) ? 'blue' : /leetcode|chaoxing/.test(host) ? 'amber' : tones[seed % tones.length];
     tile.setAttribute('data-tone', tone);
 
     var link = document.createElement('a');
@@ -1510,11 +1559,13 @@
       var add = grid.querySelector('.tile-add') || buildAddTile();
       var nodes = shortcuts.map(function (item) {
         var node = existing.get(item.url);
+        var tone = item.tone || automaticTone(item.url);
         if (node && node.querySelector('.tile-label').textContent === item.name) {
+          if (node.getAttribute('data-tone') !== tone) node.setAttribute('data-tone', tone);
           existing.delete(item.url);
           return node;
         }
-        return buildTile(item);
+        return buildTile(item, tone);
       });
       existing.forEach(function (node) { node.remove(); });
       nodes.push(add);
@@ -1769,19 +1820,19 @@
     });
   }
 
-  function addShortcut(name, url) {
+  function addShortcut(name, url, tone) {
     if (!name) return '请输入名称';
     if (!url) return '请输入有效网址，例如 https://example.com';
     var exists = shortcuts.some(function (item) { return item.url === url; });
     if (exists) return '这个网址已经在快捷卡片里了';
-    shortcuts.push({ name: name, url: url });
+    shortcuts.push(setShortcutTone({ name: name, url: url }, tone));
     saveShortcuts(true);
     renderTiles();
     toast('已添加 ' + name);
     return '';
   }
 
-  function updateShortcut(original, name, url) {
+  function updateShortcut(original, name, url, tone) {
     if (!name) return '请输入名称';
     if (!url) return '请输入有效网址，例如 https://example.com';
     var duplicate = shortcuts.some(function (item) {
@@ -1790,6 +1841,7 @@
     if (duplicate) return '这个网址已经在快捷卡片里了';
     original.name = name;
     original.url = url;
+    setShortcutTone(original, tone);
     saveShortcuts(true);
     renderTiles();
     toast('已保存');
@@ -1918,11 +1970,37 @@
     return wrap;
   }
 
+  function tonePicker(selected) {
+    var picker = document.createElement('fieldset');
+    picker.className = 'tone-picker';
+    picker.innerHTML = '<legend>卡片颜色</legend><div class="tone-options"></div>';
+    ['auto'].concat(manualTones).forEach(function (tone) {
+      var choice = document.createElement('label');
+      choice.className = 'tone-choice';
+      choice.innerHTML = '<input class="sr-only" type="radio" name="tone">' +
+        '<span class="tone-dot" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>' +
+        '<span class="tone-name"></span>';
+      var input = choice.querySelector('input');
+      input.value = tone;
+      input.checked = tone === selected;
+      choice.querySelector('.tone-dot').setAttribute('data-tone', tone);
+      choice.querySelector('.tone-name').textContent = toneLabels[tone] || '自动';
+      picker.lastChild.appendChild(choice);
+    });
+    return picker;
+  }
+
   function openEditor(item) {
     var isEdit = !!item;
     var wrap = document.createElement('form');
     wrap.setAttribute('novalidate', 'novalidate');
-    wrap.appendChild(heading(isEdit ? '编辑快捷方式' : '添加快捷方式'));
+    var title = heading(isEdit ? '编辑快捷方式' : '添加快捷方式');
+    title.className = 'editor-title';
+    var preview = document.createElement('span');
+    preview.className = 'tile-icon';
+    preview.setAttribute('aria-hidden', 'true');
+    title.insertBefore(preview, title.firstChild);
+    wrap.appendChild(title);
 
     var nameField = document.createElement('label');
     nameField.className = 'field';
@@ -1975,8 +2053,23 @@
 
     wrap.appendChild(nameField);
     wrap.appendChild(urlField);
+    wrap.appendChild(tonePicker(item && item.tone || 'auto'));
     wrap.appendChild(error);
     wrap.appendChild(actions);
+
+    var tones = wrap.elements.namedItem('tone');
+    function previewTone() {
+      var tone = tones.value === 'auto' ? automaticTone(normalizeUrl(urlInput.value)) : tones.value;
+      preview.setAttribute('data-tone', tone);
+    }
+    function previewName() {
+      preview.textContent = nameInput.value.trim() ? firstCharacter(nameInput.value) : '+';
+    }
+    nameInput.addEventListener('input', previewName);
+    urlInput.addEventListener('input', previewTone);
+    wrap.querySelector('.tone-picker').addEventListener('change', previewTone);
+    previewName();
+    previewTone();
 
     if (isEdit) {
       var removeWrap = document.createElement('div');
@@ -1997,7 +2090,7 @@
       event.preventDefault();
       var name = nameInput.value.trim().replace(/\s+/g, ' ').slice(0, 30);
       var url = normalizeUrl(urlInput.value);
-      var message = isEdit ? updateShortcut(item, name, url) : addShortcut(name, url);
+      var message = isEdit ? updateShortcut(item, name, url, tones.value) : addShortcut(name, url, tones.value);
       if (message) {
         error.textContent = message;
         error.hidden = false;
@@ -2006,7 +2099,7 @@
       hideSheet();
     });
 
-    showSheet(wrap, null, nameInput);
+    showSheet(wrap, null, isEdit ? null : nameInput);
   }
 
   function openHistory() {
@@ -2164,7 +2257,7 @@
     }));
 
     wrap.appendChild(rowButton('恢复默认快捷方式', '›', function () {
-      if (!window.confirm('恢复默认快捷方式？当前卡片和排序将被替换。')) return;
+      if (!window.confirm('恢复默认快捷方式？当前卡片、颜色和排序将被替换。')) return;
       shortcuts = DEFAULT_SHORTCUTS.map(function (item) { return { name: item.name, url: item.url }; });
       saveShortcuts(true);
       renderTiles();
@@ -2175,7 +2268,7 @@
     var about = document.createElement('p');
     about.className = 'sub';
     about.style.marginTop = '18px';
-    about.textContent = '版本 1.20 · 数据保存在本机';
+    about.textContent = '版本 1.21 · 数据保存在本机';
     wrap.appendChild(about);
 
     var close = document.createElement('div');

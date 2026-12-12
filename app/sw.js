@@ -1,4 +1,4 @@
-const CACHE = 'nexus-v3';
+const CACHE = 'nexus-v4';
 const ASSETS = [
   './',
   './index.html',

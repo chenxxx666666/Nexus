@@ -134,6 +134,91 @@ async function gestures(browser) {
   console.log('PASS normal vertical scroll over 80 shortcuts');
 }
 
+async function clockAndTones(browser) {
+  const page = await home(browser, 320, 568, false, true, true);
+  await page.clock.setFixedTime(new Date(2026, 11, 12, 18, 41));
+  await page.reload();
+  assert.equal(await page.locator('.clock-main').textContent(), '18:41');
+  assert.equal(await page.locator('#dateText').textContent(), '2026年12月12日 星期六');
+  await page.clock.setFixedTime(new Date(2026, 11, 13, 0, 5));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  assert.equal(await page.locator('.clock-main').textContent(), '00:05');
+  assert.equal(await page.locator('#dateText').getAttribute('datetime'), '2026-12-13');
+  console.log('PASS reference time, zero padding and date rollover on resume');
+
+  const first = page.locator('.tile').first();
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('nexus.shortcuts.v1')));
+  const pick = label => page.getByText(label, {exact: true}).tap();
+  const save = () => page.tap('#sheet .btn-primary');
+  const preview = page.locator('.editor-title .tile-icon');
+  const openFirst = () => first.locator('.tile-link').tap();
+  assert.equal(await first.getAttribute('data-tone'), 'rose');
+  await page.tap('#editBtn');
+  await openFirst();
+  assert.ok(await page.getByRole('radio', {name:'自动'}).isChecked());
+  for (const [label, tone] of [['红色','rose'], ['黑色','slate'], ['蓝色','blue'], ['橙色','amber']]) {
+    await pick(label);
+    assert.ok(await page.getByRole('radio', {name:label}).isChecked());
+    assert.equal(await preview.getAttribute('data-tone'), tone);
+  }
+  await pick('取消');
+  assert.equal(await first.getAttribute('data-tone'), 'rose');
+  await openFirst();
+  await pick('橙色');
+  await save();
+  assert.equal(await first.getAttribute('data-tone'), 'amber');
+  assert.equal((await stored())[0].tone, 'amber');
+  await first.locator('.tile-del').tap();
+  await page.tap('#toast button');
+  assert.equal(await first.getAttribute('data-tone'), 'amber');
+  await page.reload();
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForSelector('html[data-theme=dark]');
+  await page.tap('#editBtn');
+  await openFirst();
+  assert.ok(await page.getByRole('radio', {name:'橙色'}).isChecked());
+  await page.getByLabel('名称').fill('新名字');
+  await page.getByLabel('网址', {exact:true}).fill('github.com/test');
+  assert.equal(await preview.textContent(), '新');
+  await save();
+  assert.equal(await first.getAttribute('data-tone'), 'amber');
+  await openFirst();
+  await pick('自动');
+  assert.equal(await preview.getAttribute('data-tone'), 'slate');
+  await save();
+  assert.equal(await first.getAttribute('data-tone'), 'slate');
+  assert.equal((await stored())[0].tone, undefined);
+  await page.tap('#editDone');
+  await page.tap('.tile-add');
+  await page.getByLabel('名称').fill('Test');
+  await page.getByLabel('网址', {exact:true}).fill('github.com/another');
+  await pick('蓝色');
+  await save();
+  assert.equal((await stored()).at(-1).tone, 'blue');
+  console.log('PASS four colors, live preview, cancel, save, undo, reload, edit, automatic and add');
+
+  await page.tap('#moreBtn');
+  await pick('备份与恢复');
+  const backup = JSON.parse(Buffer.from(await page.locator('.backup-area').inputValue(), 'base64').toString());
+  assert.equal(backup.shortcuts.at(-1).tone, 'blue');
+  backup.shortcuts[1].tone = 'unknown';
+  await page.evaluate(code => {
+    Object.defineProperty(navigator, 'clipboard', {value: {readText: async () => code}});
+    localStorage.removeItem('nexus.shortcuts.v1');
+  }, Buffer.from(JSON.stringify(backup)).toString('base64'));
+  page.once('dialog', dialog => dialog.accept());
+  await pick('从剪贴板恢复');
+  await page.waitForSelector('#sheet', {state:'hidden'});
+  const restored = await stored();
+  assert.equal(restored.at(-1).tone, 'blue');
+  assert.equal(restored[0].tone, undefined);
+  assert.equal(restored[1].tone, undefined);
+  await page.reload();
+  assert.equal(await page.locator('.tile[data-url="https://github.com/another"]').getAttribute('data-tone'), 'blue');
+  await page.close();
+  console.log('PASS shortcut color backup, restore and legacy or unknown tone fallback');
+}
+
 async function history(browser) {
   const page = await home(browser, 320, 568, true, true, false);
   await page.evaluate(() => localStorage.setItem('nexus.history.v1', JSON.stringify(
@@ -160,6 +245,7 @@ async function history(browser) {
   try {
     await gestures(browser);
     await history(browser);
+    await clockAndTones(browser);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 })().catch(e => { console.error(e, errors); process.exitCode = 1; });
