@@ -33,8 +33,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        dark = Prefs.isDark(this);
         webView = new WebView(this);
-        webView.setBackgroundColor(COLOR_LIGHT);
+        webView.setBackgroundColor(dark ? COLOR_DARK : COLOR_LIGHT);
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
@@ -64,7 +65,6 @@ public class MainActivity extends Activity {
         webView.setOnLongClickListener(new BlockLongClick());
 
         scanRouter = new ScanRouter(this);
-        dark = Prefs.isDark(this);
         applyBars(dark);
         webView.loadUrl(ENTRY);
     }
@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
             return;
         }
         startActivity(new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_PANEL, panel));
+        overridePendingTransition(R.anim.browser_in, android.R.anim.fade_out);
     }
 
     /** 站内链接在应用内置浏览器里打开，不再跳到系统浏览器。 */
@@ -94,6 +95,7 @@ public class MainActivity extends Activity {
             intent.putExtra(BrowserActivity.EXTRA_URL, target);
             if (engine != null) intent.putExtra(BrowserActivity.EXTRA_ENGINE, engine);
             startActivity(intent);
+            overridePendingTransition(R.anim.browser_in, android.R.anim.fade_out);
         } catch (Exception e) {
             Toast.makeText(this, "打开失败", Toast.LENGTH_SHORT).show();
         }

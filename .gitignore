@@ -19,6 +19,9 @@
 /shots/*
 !/shots/clock-119-light.png
 !/shots/clock-119-dark.png
+!/shots/home-120-light.png
+!/shots/home-120-dark.png
+!/shots/home-120-search.png
 /tools/finalize-*.py
 /tools/update-*.py
 /tools/preview-clock-*.py

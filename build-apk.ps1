@@ -6,9 +6,10 @@
 #   - 构建成功后自动 +1 写回，所以「再跑一次」永远是可覆盖安装的新版本。
 # 签名策略：dist\nexus.keystore 只生成一次，之后一直复用，保证覆盖安装不会因签名不同失败。
 
+param([string]$SdkRoot, [string]$SigningKeyStore)
 $ErrorActionPreference = 'Stop'
 $root     = Split-Path -Parent $MyInvocation.MyCommand.Path
-$sdk      = Join-Path $root '_sdk'
+$sdk      = if ($SdkRoot) { (Resolve-Path -LiteralPath $SdkRoot).Path } else { Join-Path $root '_sdk' }
 $bt       = Join-Path $sdk 'buildtools\android-14'
 $aapt2    = Join-Path $bt 'aapt2.exe'
 $zipalign = Join-Path $bt 'zipalign.exe'
@@ -18,11 +19,11 @@ $androidJar = Join-Path $sdk 'platform\android-34\android.jar'
 
 $androidSrc = Join-Path $root 'android'
 $appDir     = Join-Path $root 'app'
-$assetsDir  = Join-Path $androidSrc 'assets'
 $libsDir    = Join-Path $root 'libs'
 $zxingJar   = Join-Path $libsDir 'zxing-core-3.4.1.jar'
 $dist       = Join-Path $root 'dist'
-$work       = Join-Path $dist 'build'
+$work       = Join-Path $dist 'apk-work'
+$assetsDir  = Join-Path $work 'assets'
 $outApk     = Join-Path $dist 'Nexus.apk'
 $manifest   = Join-Path $androidSrc 'AndroidManifest.xml'
 
@@ -59,12 +60,17 @@ if ($false) {
 Write-Host ("==> version {0} (code {1})" -f $versionName, $versionCode) -ForegroundColor Cyan
 
 Write-Host "==> clean" -ForegroundColor Cyan
-Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $work) {
+    $target = Get-Item -LiteralPath $work -Force
+    if ($target.FullName -ne [IO.Path]::GetFullPath((Join-Path $root 'dist\apk-work')) -or
+        ($target.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        ($target.Parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe build path' }
+    Remove-Item -LiteralPath $target.FullName -Recurse -Force
+}
 foreach ($d in @('classes', 'dex', 'gen')) { New-Item -ItemType Directory -Force -Path (Join-Path $work $d) | Out-Null }
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
 Write-Host "==> sync web assets" -ForegroundColor Cyan
-if (Test-Path $assetsDir) { Remove-Item -Recurse -Force $assetsDir }
 New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
 Get-ChildItem -File -Path $appDir | Where-Object { $_.Name -notlike 'icon-adaptive-*' } | Copy-Item -Destination $assetsDir -Force
 $assetIndex = Join-Path $assetsDir 'index.html'
@@ -138,7 +144,7 @@ $alignedApk = Join-Path $work 'aligned.apk'
 if ($LASTEXITCODE -ne 0) { throw 'zipalign failed' }
 
 Write-Host "==> sign (reuse keystore)" -ForegroundColor Cyan
-$ks = Join-Path $dist 'nexus.keystore'
+$ks = if ($SigningKeyStore) { (Resolve-Path -LiteralPath $SigningKeyStore).Path } else { Join-Path $dist 'nexus.keystore' }
 if (-not (Test-Path $ks)) {
     & $keytool -genkeypair -keystore $ks -storepass android -keypass android `
         -alias nexus -keyalg RSA -keysize 2048 -validity 10000 `
@@ -154,6 +160,7 @@ if ($LASTEXITCODE -ne 0) { throw 'apksigner sign failed' }
 
 Write-Host "==> verify" -ForegroundColor Cyan
 & $apksigner verify --print-certs $outApk
+if ($LASTEXITCODE -ne 0) { throw 'apksigner verify failed' }
 & $aapt2 dump badging $outApk | Select-String -Pattern 'package:|application-label|sdkVersion|launchable-activity'
 
 # ---------- 写回下一个版本号 ----------

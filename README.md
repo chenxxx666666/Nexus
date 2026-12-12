@@ -4,12 +4,20 @@ Nexus 是一个在 AI 协助下开发的 Android 浏览器。从桌面起始页�
 
 ## 下载与安装
 
-在仓库的 [Releases](../../releases) 页面查看发布版本。Nexus 1.19 支持 Android 5.0 及以上；独立无痕窗口需要 Android 9 或以上。安装官方发布的 APK 时，如手机提示，请为打开安装包的应用允许安装未知来源应用。从已签名的旧版升级，直接覆盖安装即可。
+在仓库的 [Releases](../../releases) 页面下载 `Nexus.apk`。Nexus 1.20 支持 Android 5.0 及以上；独立无痕窗口需要 Android 9 或以上。安装官方发布的 APK 时，如手机提示，请为打开安装包的应用允许安装未知来源应用。从同签名的旧版升级，直接覆盖安装即可。
+
+## 1.20 更新
+
+- **快捷搜索**：输入卡片名称或域名，直接点选最多三条本地匹配结果。外接键盘可用上下键选择、回车打开。
+- **卡片整理**：长按后不必松手就能拖动，靠近屏幕边缘自动滚动。误删后可点「撤销」。
+- **首页偏好**：右上角「更多」新增「紧凑布局」和「减少首页动效」，下次打开保留选择。底部面板可拖动顶部把手向下收起。
+- **标签页**：点浏览器工具栏的数字切换标签，长按数字新建。恢复会话时先加载当前网页，其余标签在首次切换时加载。
+- **过渡与响应**：优化页面进出、标签切换和菜单动画，加载进度条不再挤动网页。浏览历史在后台整理，下载列表跳过未变化的刷新。
 
 <details>
-<summary>首页预览（浅色 / 深色）</summary>
+<summary>首页预览（浅色 / 深色 / 快捷搜索）</summary>
 
-<img src="shots/clock-119-light.png" alt="浅色首页" width="260"> <img src="shots/clock-119-dark.png" alt="深色首页" width="260">
+<img src="shots/home-120-light.png" alt="浅色首页" width="240"> <img src="shots/home-120-dark.png" alt="深色首页" width="240"> <img src="shots/home-120-search.png" alt="搜索本地快捷卡片" width="240">
 
 截图使用桌面浏览器按手机尺寸渲染。
 </details>
@@ -37,6 +45,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-apk.ps1
 
 输出为 `dist/Nexus.apk`。首次本地构建会生成自己的签名，和官方 APK 的签名不同；如需从官方旧版直接升级，请使用官方发布的 APK。签名密钥、SDK、构建输出和个人数据均不随源码提交。首页的网页版本位于 `app/`；使用 HTTPS 或 localhost 提供服务可开启 PWA，Android 原生功能仅在 APK 中可用。
 
+构建时可用 `-SdkRoot` 和 `-SigningKeyStore` 指定已有 SDK 目录和签名文件。中间产物放在 `dist/apk-work/`，不会清空 `dist/build/`。
+
+## 首页回归测试
+
+在装有 Node.js、Playwright 和 Chromium 的环境运行 `node tools/test-home.cjs`。也可将环境变量 `BROWSER_PATH` 指向已有的 Chrome 或 Edge 可执行文件。测试模拟手机触控和原生桥接，覆盖拖动排序、删除撤销、面板返回、搜索、偏好保存及长列表；原生 WebView 的帧率和手感需在设备上验证。
+
 ## 致谢
 
-菜单分组参考了 [Median Browser 2.4.0](https://github.com/bi-box/Median/tree/2.4.0)。扫码依赖 [ZXing](https://github.com/zxing/zxing)，详情见 [第三方许可](THIRD-PARTY-NOTICES.md)。
+菜单分组参考了 [Median Browser 2.4.0](https://github.com/bi-box/Median/tree/2.4.0)。扫码依赖 [ZXing](https://github.com/zxing/zxing)，首页使用 [Lucide](https://lucide.dev/) 图标，详情见 [第三方许可](THIRD-PARTY-NOTICES.md)。

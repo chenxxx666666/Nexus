@@ -113,6 +113,7 @@ final class DownloadPanel {
     }
 
     private void show() {
+        if (dialog.getWindow() != null) dialog.getWindow().setWindowAnimations(R.style.NexusPanelMotion);
         dialog.show();
         a.overlay = dialog;
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> clearRecords());
@@ -158,9 +159,14 @@ final class DownloadPanel {
                     refreshSoon();
                     return;
                 }
-                for (Row row : rows) row.render(stateOf(states, row.item.id));
+                boolean active = false;
+                for (Row row : rows) {
+                    State state = stateOf(states, row.item.id);
+                    active |= state.active();
+                    row.render(state);
+                }
                 main.removeCallbacks(poll);
-                main.postDelayed(poll, REFRESH_MS);
+                main.postDelayed(poll, active ? REFRESH_MS : 5 * REFRESH_MS);
             });
         });
     }
@@ -446,7 +452,11 @@ final class DownloadPanel {
             render(State.INITIAL);
         }
 
+        private State last;
         void render(State state) {
+            if (last != null && last.status == state.status && last.reason == state.reason
+                    && last.done == state.done && last.total == state.total) return;
+            last = state;
             setText(detail, timestamp + statusText(state, item.size));
             boolean complete = state.status == DownloadManager.STATUS_SUCCESSFUL;
             boolean active = state.active();

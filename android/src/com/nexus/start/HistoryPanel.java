@@ -65,6 +65,10 @@ final class HistoryPanel {
     private final List<Object> rows = new ArrayList<>(); // String 日期标题，或 Entry 记录
     private final java.text.DateFormat timeFormat;
     private AlertDialog confirmation;
+    private static final java.util.concurrent.Executor READER = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final Runnable searchTask = () -> filter(true);
+    private int generation;
+    private boolean ready;
 
     private HistoryPanel(BrowserActivity activity) {
         a = activity;
@@ -152,13 +156,16 @@ final class HistoryPanel {
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                filter(true);
+                search.removeCallbacks(searchTask);
+                if (ready) search.postDelayed(searchTask, s.length() == 0 ? 0 : 80);
             }
             @Override public void afterTextChanged(Editable s) { }
         });
         dialog.setContentView(root);
         dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(d -> {
+            generation++;
+            search.removeCallbacks(searchTask);
             if (confirmation != null) confirmation.dismiss();
             if (a.overlay == dialog) a.overlay = null;
         });
@@ -166,9 +173,12 @@ final class HistoryPanel {
     }
 
     private void show() {
-        reload();
+        clearQuery.setVisibility(View.GONE);
+        clearAll.setEnabled(false);
+        empty.setText("正在加载…");
         Window window = dialog.getWindow();
         if (window != null) {
+            window.setWindowAnimations(R.style.NexusPanelMotion);
             window.setBackgroundDrawable(a.pill(a.page, 20));
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -181,6 +191,7 @@ final class HistoryPanel {
                     a.dp(Math.min(620, heightDp * 0.88f)));
         }
         a.overlay = dialog;
+        reload();
     }
 
     private TextView label(float size, int color) {
@@ -219,11 +230,21 @@ final class HistoryPanel {
     }
 
     private void reload() {
-        List<Store.Item> items = Store.history(a);
-        Collections.sort(items, (left, right) -> Long.compare(right.time, left.time));
-        entries.clear();
-        for (Store.Item item : items) entries.add(new Entry(item));
-        filter(false);
+        int request = ++generation;
+        android.content.Context app = a.getApplicationContext();
+        READER.execute(() -> {
+            List<Store.Item> items = Store.history(app);
+            Collections.sort(items, (left, right) -> Long.compare(right.time, left.time));
+            List<Entry> index = new ArrayList<>(items.size());
+            for (Store.Item item : items) index.add(new Entry(item));
+            a.runOnUiThread(() -> {
+                if (generation != request || a.overlay != dialog || !dialog.isShowing() || a.isDestroyed()) return;
+                entries.clear();
+                entries.addAll(index);
+                ready = true;
+                filter(false);
+            });
+        });
     }
 
     private void filter(boolean resetScroll) {
@@ -278,8 +299,11 @@ final class HistoryPanel {
                 .setPositiveButton("清空全部", (d, which) -> {
                     if (a.overlay != dialog) return;
                     Store.clearHistory(a);
+                    generation++;
+                    entries.clear();
                     search.setText("");
-                    reload();
+                    search.removeCallbacks(searchTask);
+                    filter(false);
                     a.toast("浏览记录已清空");
                 }).create();
         confirmation.setOnDismissListener(d -> confirmation = null);
@@ -289,7 +313,10 @@ final class HistoryPanel {
     private void remove(Entry entry) {
         if (a.overlay != dialog) return;
         Store.removeHistory(a, entry.item.url);
-        reload();
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            if (entries.get(i).item.url.equals(entry.item.url)) entries.remove(i);
+        }
+        filter(false);
     }
 
     private void open(Entry entry) {

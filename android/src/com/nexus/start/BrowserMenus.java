@@ -78,14 +78,13 @@ final class BrowserMenus {
         SharedPreferences p = prefs(a);
         Sheet s = new Sheet(a, "浏览器设置", null);
         s.group("隐私与安全");
-        option(s, p, "https_first", "HTTPS 优先", false, () -> settings(a));
-        option(s, p, "strip_tracking", "跟踪参数清理", false, () -> settings(a));
+        option(s, p, "https_first", "HTTPS 优先", false, null);
+        option(s, p, "strip_tracking", "跟踪参数清理", false, null);
         option(s, p, "third_party_cookies", "第三方 Cookie", false, () -> {
             for (BrowserActivity.Tab tab : a.tabs) if (tab.web != null) SitePanel.apply(a, tab.web, tab.url, tab.desktop);
-            settings(a);
         });
         s.group("启动与搜索");
-        option(s, p, "new_tab_home", "新标签打开自定义主页", false, () -> settings(a));
+        option(s, p, "new_tab_home", "新标签打开自定义主页", false, null);
         s.action("默认搜索引擎", SearchProviders.selectedLabel(a, a.engine), () -> SearchProviders.show(a));
         s.group("界面");
         s.action("主页与外观", "自定义网址、主题", () -> MenuPanel.showSettings(a));
@@ -99,11 +98,19 @@ final class BrowserMenus {
     }
 
     private static void option(Sheet sheet, SharedPreferences p, String key, String label, boolean fallback, Runnable after) {
-        boolean on = p.getBoolean(key, fallback);
-        sheet.action(label, on ? "已开启" : "已关闭", () -> {
-            p.edit().putBoolean(key, !on).apply();
-            after.run();
+        BrowserActivity a = sheet.a;
+        android.widget.Switch toggle = new android.widget.Switch(a);
+        toggle.setText(label);
+        toggle.setTextSize(15);
+        toggle.setTextColor(a.textMain);
+        toggle.setMinHeight(a.dp(48));
+        toggle.setPadding(a.dp(10), 0, a.dp(10), 0);
+        toggle.setChecked(p.getBoolean(key, fallback));
+        toggle.setOnCheckedChangeListener((button, on) -> {
+            p.edit().putBoolean(key, on).apply();
+            if (after != null) after.run();
         });
+        sheet.body.addView(toggle);
     }
 
     static String stripTracking(String url) {
@@ -130,6 +137,7 @@ final class BrowserMenus {
         final BrowserActivity a;
         final Dialog dialog;
         final LinearLayout body;
+        final TextView heading;
         Sheet(BrowserActivity a, String title, String subtitle) {
             this.a = a;
             dialog = new Dialog(a);
@@ -138,7 +146,7 @@ final class BrowserMenus {
             body.setOrientation(LinearLayout.VERTICAL);
             body.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(14));
             body.setBackground(a.pill(a.page, 20));
-            TextView heading = text(title, 19, a.textMain);
+            heading = text(title, 19, a.textMain);
             heading.setPadding(a.dp(10), a.dp(5), a.dp(10), a.dp(6));
             body.addView(heading);
             if (subtitle != null && !subtitle.isEmpty()) {
@@ -174,22 +182,27 @@ final class BrowserMenus {
             return tv;
         }
         void show() {
-            ScrollView scrolling = new ScrollView(a);
-            scrolling.setFillViewport(true);
+            ScrollView scrolling = new ScrollView(a) {
+                @Override protected void onMeasure(int width, int height) {
+                    int cap = Math.min(a.dp(680), Math.round(a.getResources().getDisplayMetrics().heightPixels * .82f));
+                    if (MeasureSpec.getMode(height) != MeasureSpec.UNSPECIFIED) cap = Math.min(cap, MeasureSpec.getSize(height));
+                    super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+                }
+            };
             scrolling.addView(body);
             dialog.setContentView(scrolling);
             a.dismissDialog();
             a.overlay = dialog;
             dialog.setOnDismissListener(d -> { if (a.overlay == dialog) a.overlay = null; });
-            dialog.show();
             Window window = dialog.getWindow();
             if (window != null) {
+                window.setWindowAnimations(R.style.NexusPanelMotion);
                 window.setGravity(Gravity.BOTTOM);
                 window.setBackgroundDrawableResource(android.R.color.transparent);
-                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                        Math.min(Math.round(a.getResources().getDisplayMetrics().heightPixels * .77f), a.dp(620)));
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
+            dialog.show();
         }
     }
 }

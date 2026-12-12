@@ -38,8 +38,6 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -84,7 +82,8 @@ public class BrowserActivity extends Activity {
     final java.util.ArrayDeque<String> closedTabs = new java.util.ArrayDeque<>();
 
     EditText urlBar;
-    ProgressBar loading;
+    LoadProgress loading;
+    TextView tabCount;
     TextView backBtn;
     FrameLayout webHost;
     TextView fab;
@@ -129,7 +128,11 @@ public class BrowserActivity extends Activity {
         if (restored == null || restored.isEmpty()) {
             newTab(url.trim(), incognito);
         } else {
-            for (String savedUrl : restored) newTab(savedUrl, false);
+            ArrayList<String> titles = savedInstanceState.getStringArrayList("tab_titles");
+            for (int i = 0; i < Math.min(MAX_TABS, restored.size()); i++) {
+                Tab t = addTab(restored.get(i), false);
+                if (titles != null && i < titles.size()) t.title = titles.get(i);
+            }
             switchTab(Math.min(tabs.size() - 1, Math.max(0, savedInstanceState.getInt("active_tab"))));
         }
         if (savedInstanceState == null) {
@@ -148,8 +151,14 @@ public class BrowserActivity extends Activity {
         super.onSaveInstanceState(out);
         if (incognito) return;
         ArrayList<String> urls = new ArrayList<>();
-        for (Tab t : tabs) urls.add(isWebUrl(t.url) && t.url.length() <= 2048 ? t.url : "about:blank");
+        ArrayList<String> titles = new ArrayList<>();
+        for (Tab t : tabs) {
+            boolean valid = isWebUrl(t.url) && t.url.length() <= 2048;
+            urls.add(valid ? t.url : "about:blank");
+            titles.add(valid && t.title != null ? t.title.substring(0, Math.min(120, t.title.length())) : "");
+        }
         out.putStringArrayList("open_tabs", urls);
+        out.putStringArrayList("tab_titles", titles);
         out.putInt("active_tab", current);
     }
 
@@ -180,7 +189,8 @@ public class BrowserActivity extends Activity {
         view.setText(glyph);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeDp);
         view.setTextColor(accent);
-        view.setBackgroundColor(0x00000000);
+        view.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(dark ? 0x30FFFFFF : 0x20007AFF), null, pill(0xFFFFFFFF, 18)));
         view.setClickable(true);
         view.setFocusable(true);
         return view;
@@ -268,6 +278,7 @@ public class BrowserActivity extends Activity {
         });
 
         TextView reloadBtn = iconButton("⟳", 19);
+        reloadBtn.setContentDescription("刷新");
         reloadBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -288,6 +299,16 @@ public class BrowserActivity extends Activity {
         bar.addView(backBtn);
         bar.addView(urlBar);
         bar.addView(reloadBtn);
+        tabCount = iconButton("1", 13);
+        tabCount.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        GradientDrawable outline = pill(0, 6);
+        outline.setStroke(dp(1.6f), accent);
+        tabCount.setBackground(new android.graphics.drawable.InsetDrawable(
+                new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x30007AFF), outline,
+                        pill(0xFFFFFFFF, 6)), dp(6), dp(7), dp(6), dp(7)));
+        tabCount.setOnClickListener(v -> showTabs());
+        tabCount.setOnLongClickListener(v -> { openBlankTab(); return true; });
+        bar.addView(tabCount);
         bar.addView(moreBtn);
         column.addView(bar);
 
@@ -304,15 +325,9 @@ public class BrowserActivity extends Activity {
             column.addView(incognitoTag);
         }
 
-        loading = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        loading = new LoadProgress(this, accent);
         loading.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
-        loading.setMax(100);
-        loading.setProgress(0);
-        loading.setVisibility(View.GONE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            loading.setProgressTintList(ColorStateList.valueOf(accent));
-        }
         column.addView(loading);
 
         webHost = new FrameLayout(this);
@@ -329,7 +344,8 @@ public class BrowserActivity extends Activity {
         fab.setText("⋯");
         fab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         fab.setTextColor(dark ? 0xFF102331 : 0xFFFFFFFF);
-        fab.setBackground(pill(accent, 24));
+        fab.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x50FFFFFF), pill(accent, 24), pill(0xFFFFFFFF, 24)));
         fab.setElevation(dp(4));
         fab.setContentDescription("浏览器二级菜单");
         fab.setOnClickListener(v -> showMore());
@@ -372,16 +388,22 @@ public class BrowserActivity extends Activity {
             toast("最多打开 " + MAX_TABS + " 个标签页");
             return null;
         }
-        if (!"about:blank".equals(url) && !isWebUrl(url)) url = "about:blank";
+        Tab t = addTab(url, priv);
+        switchTab(tabs.size() - 1);
+        return t;
+    }
+
+    private Tab addTab(String url, boolean priv) {
         Tab t = new Tab();
         t.priv = priv;
-        t.url = url == null ? "" : url;
-        createWebView(t);
+        t.url = isWebUrl(url) ? url : "about:blank";
         tabs.add(t);
-        current = tabs.size() - 1;
-        attach(t);
-        if (isWebUrl(t.url)) navigate(t, t.url);
         return t;
+    }
+
+    private void updateTabCount() {
+        tabCount.setText(String.valueOf(tabs.size()));
+        tabCount.setContentDescription(tabs.size() + " 个标签页，长按新建");
     }
 
     private void createWebView(Tab t) {
@@ -391,40 +413,51 @@ public class BrowserActivity extends Activity {
         web.setBackgroundColor(page);
         t.web = web;
         configureWeb(web, t);
-        SitePanel.apply(this, web, t.url, t.desktop);
         if (t.frozen != null) {
+            SitePanel.apply(this, web, t.url, t.desktop);
             Bundle state = t.frozen;
             t.frozen = null;
             if (web.restoreState(state) == null && isWebUrl(t.url)) navigate(t, t.url);
-        } else if (tabs.contains(t) && isWebUrl(t.url)) {
+        } else if (isWebUrl(t.url)) {
             navigate(t, t.url);
         }
     }
 
-    void attach(Tab t) {
-        if (webHost == null || t == null) return;
+    private void attach(Tab t, int direction) {
+        webHost.animate().cancel();
+        webHost.setTranslationX(0);
+        webHost.setAlpha(1f);
         if (t.web == null) createWebView(t);
+        else t.web.onResume();
         webHost.removeAllViews();
-        if (t.web.getParent() != null) {
-            ((ViewGroup) t.web.getParent()).removeView(t.web);
-        }
         webHost.addView(t.web);
+        if (urlBar.hasFocus()) hideKeyboard();
+        urlBar.clearFocus();
         t.web.requestFocus();
-        if (urlBar != null) {
-            hideKeyboard();
-            urlBar.clearFocus();
-            urlBar.setText("about:blank".equals(t.url) ? "" : t.url);
-        }
+        showAddress(t.url);
         updateBack();
-        int progress = t.web.getProgress();
-        loading.setProgress(progress);
-        loading.setVisibility(progress < 100 ? View.VISIBLE : View.GONE);
+        updateTabCount();
+        loading.bind(isWebUrl(t.url) ? t.web.getProgress() : 100);
+        if (direction != 0 && webHost.isLaidOut()) {
+            webHost.setTranslationX(direction * dp(18));
+            webHost.setAlpha(.86f);
+            webHost.animate().translationX(0).alpha(1f).setDuration(185)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        }
+    }
+
+    private void showAddress(String url) {
+        String value = "about:blank".equals(url) ? "" : url;
+        if (!urlBar.hasFocus() && !TextUtils.equals(value, urlBar.getText())) urlBar.setText(value);
     }
 
     void switchTab(int index) {
         if (index < 0 || index >= tabs.size() || index == current) return;
+        int direction = current < 0 ? 0 : Integer.compare(index, current);
+        WebView previous = currentWeb();
+        if (previous != null) previous.onPause();
         current = index;
-        attach(tabs.get(index));
+        attach(tabs.get(index), direction);
     }
 
     void closeTab(int index) {
@@ -436,10 +469,13 @@ public class BrowserActivity extends Activity {
             finish();
             return;
         }
-        if (index < current) current--;
-        if (current >= tabs.size()) current = tabs.size() - 1;
-        if (current < 0) current = 0;
-        attach(tabs.get(current));
+        if (index != current) {
+            if (index < current) current--;
+            updateTabCount();
+            return;
+        }
+        current = Math.min(index, tabs.size() - 1);
+        attach(tabs.get(current), current < index ? -1 : 1);
     }
 
     void destroyTab(Tab t) {
@@ -554,7 +590,7 @@ public class BrowserActivity extends Activity {
                 .setPositiveButton("关闭", (d,w) -> {
                     Tab keep = tab();
                     for (Tab t : tabs) if (t != keep) { rememberClosed(t); destroyTab(t); }
-                    tabs.clear(); tabs.add(keep); current = 0; attach(keep);
+                    tabs.clear(); tabs.add(keep); current = 0; updateTabCount();
                 }).show();
     }
     void confirmCloseAllTabs() {
@@ -644,15 +680,15 @@ public class BrowserActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (tab.web != view) return;
                 tab.url = url == null ? "" : url;
                 tab.title = "";
                 if (isWebUrl(url)) {
                     SitePanel.apply(BrowserActivity.this, view, url, tab.desktop);
                 }
                 if (view != currentWeb()) return;
-                loading.setVisibility(View.VISIBLE);
-                loading.setProgress(5);
-                if (!urlBar.hasFocus()) urlBar.setText(tab.url);
+                loading.begin();
+                showAddress(tab.url);
                 updateBack();
             }
 
@@ -660,7 +696,7 @@ public class BrowserActivity extends Activity {
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 if (tab.web != view || !isWebUrl(url)) return;
                 tab.url = url;
-                if (view == currentWeb() && !urlBar.hasFocus()) urlBar.setText(url);
+                if (view == currentWeb()) showAddress(url);
                 if (view == currentWeb()) updateBack();
                 if (!tab.priv && !isReload) Store.addHistory(BrowserActivity.this, url, view.getTitle());
             }
@@ -669,22 +705,21 @@ public class BrowserActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 if (tab.web != view || !TextUtils.equals(view.getUrl(), url)) return;
                 tab.url = url == null ? "" : url;
-                tab.title = view.getTitle() == null ? "" : view.getTitle();
-                if (!tab.priv && isWebUrl(url)) Store.updateHistoryTitle(BrowserActivity.this, url, tab.title);
+                updateTitle(tab, view, view.getTitle());
                 if (isWebUrl(url)) {
                     applyInjections(view, url);
                     if (tab.webDark) applyPageDark(view, true);
                 }
                 if (view != currentWeb()) return;
-                loading.setVisibility(View.GONE);
-                if (!urlBar.hasFocus()) urlBar.setText(tab.url);
+                loading.advance(100);
+                showAddress(tab.url);
                 updateBack();
             }
 
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 if (view != currentWeb()) return;
-                loading.setVisibility(View.GONE);
+                loading.advance(100);
                 updateBack();
             }
         });
@@ -693,16 +728,12 @@ public class BrowserActivity extends Activity {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 if (view != currentWeb()) return;
-                loading.setProgress(newProgress);
-                loading.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+                loading.advance(newProgress);
             }
 
             @Override
             public void onReceivedTitle(WebView view, String title) {
-                tab.title = title == null ? "" : title;
-                if (!tab.priv && isWebUrl(view.getUrl())) {
-                    Store.updateHistoryTitle(BrowserActivity.this, view.getUrl(), title);
-                }
+                updateTitle(tab, view, title);
             }
         });
 
@@ -713,6 +744,12 @@ public class BrowserActivity extends Activity {
                 confirmDownload(url, userAgent, contentDisposition, mimeType, contentLength);
             }
         });
+    }
+
+    private void updateTitle(Tab tab, WebView view, String title) {
+        if (tab.web != view || TextUtils.equals(tab.title, title)) return;
+        tab.title = title == null ? "" : title;
+        if (!tab.priv && isWebUrl(view.getUrl())) Store.updateHistoryTitle(this, view.getUrl(), title);
     }
 
     static boolean isWebUrl(String url) {
@@ -738,7 +775,10 @@ public class BrowserActivity extends Activity {
     void updateBack() {
         if (backBtn == null) return;
         WebView web = currentWeb();
-        backBtn.setText(web != null && web.canGoBack() ? "‹" : "✕");
+        boolean back = web != null && web.canGoBack();
+        String glyph = back ? "‹" : "✕";
+        if (!TextUtils.equals(backBtn.getText(), glyph)) backBtn.setText(glyph);
+        backBtn.setContentDescription(back ? "返回" : "关闭标签页");
     }
 
     void submit() {
@@ -1016,117 +1056,62 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------ 多页面
 
     void showTabs() {
-        final LinearLayout container = new LinearLayout(this);
+        BrowserMenus.Sheet panel = new BrowserMenus.Sheet(this, "标签页 · " + tabs.size(), null);
+        panel.action("＋ 新建标签页", null, this::openBlankTab);
+        if (!closedTabs.isEmpty()) panel.action("重新打开刚关闭的标签页", null, this::reopenTab);
+        LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(8), dp(6), dp(8), dp(6));
-
-        for (int i = 0; i < tabs.size(); i++) {
-            final int index = i;
-            final Tab t = tabs.get(i);
+        panel.body.addView(container);
+        for (Tab t : tabs) {
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(8), dp(6), dp(8));
-            row.setBackground(pill(index == current
-                    ? (dark ? 0xFF3A3A3C : 0xFFEAF2FF)
-                    : (dark ? 0xFF2C2C2E : 0xFFF7F7FA), 12));
-
+            row.setPadding(dp(12), dp(5), dp(4), dp(5));
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
-            texts.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
             TextView title = new TextView(this);
             title.setText(TextUtils.isEmpty(t.title) ? (isWebUrl(t.url) ? shortUrl(t.url) : "新标签页") : t.title);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            title.setTextColor(index == current ? accent : textMain);
-            title.setSingleLine(true);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(title);
-
+            title.setTextSize(14);
             TextView sub = new TextView(this);
-            sub.setText((t.frozen != null ? "已冻结 · " : "") + shortUrl(t.url));
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            sub.setTextSize(11);
             sub.setTextColor(textMuted);
-            sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(sub);
-
-            row.addView(texts);
-
-            TextView close = new TextView(this);
-            close.setText("×");
-            close.setContentDescription("关闭此标签页");
-            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-            close.setTextColor(textMuted);
-            close.setGravity(Gravity.CENTER);
-            close.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
-            close.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    closeTab(index);
-                    if (tabs.isEmpty()) return;
-                    dialogRefreshTabs();
-                }
-            });
-            row.addView(close);
-
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    switchTab(index);
-                    dismissDialog();
-                }
-            });
-
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.setMargins(0, 0, 0, dp(6));
-            row.setLayoutParams(rowLp);
-            container.addView(row);
-        }
-
-        TextView addRow = new TextView(this);
-        addRow.setText("＋ 新建标签页");
-        addRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        addRow.setTextColor(accent);
-        addRow.setGravity(Gravity.CENTER);
-        addRow.setPadding(0, dp(10), 0, dp(10));
-        addRow.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dismissDialog();
-                openBlankTab();
+            for (TextView line : new TextView[]{title, sub}) {
+                line.setSingleLine(true);
+                line.setEllipsize(TextUtils.TruncateAt.END);
+                texts.addView(line);
             }
-        });
-        container.addView(addRow);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(page);
-        scroll.addView(container);
-
-        tabDialog = new AlertDialog.Builder(this)
-                .setTitle("标签页 · " + tabs.size())
-                .setView(scroll)
-                .setNegativeButton("关闭", null)
-                .create();
-        tabDialog.show();
-    }
-
-    AlertDialog tabDialog;
-
-    void dialogRefreshTabs() {
-        if (tabDialog != null) {
-            tabDialog.dismiss();
-            tabDialog = null;
+            row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Runnable bind = () -> {
+                boolean active = t == tab();
+                row.setSelected(active);
+                row.setBackground(pill(active ? (dark ? 0xFF263D4C : 0xFFE5F1FF) : field, 12));
+                title.setTextColor(active ? accent : textMain);
+                sub.setText((active ? "当前 · " : t.frozen != null ? "已冻结 · " : t.web == null ? "待加载 · " : "") + shortUrl(t.url));
+            };
+            row.setTag(bind);
+            bind.run();
+            TextView close = iconButton("×", 20);
+            close.setContentDescription("关闭 " + title.getText());
+            close.setOnClickListener(v -> {
+                int index = tabs.indexOf(t);
+                if (index < 0) return;
+                boolean active = t == tab();
+                closeTab(index);
+                if (tabs.isEmpty()) { panel.dialog.dismiss(); return; }
+                container.removeView(row);
+                panel.heading.setText("标签页 · " + tabs.size());
+                if (active) ((Runnable) container.getChildAt(current).getTag()).run();
+            });
+            row.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            row.setOnClickListener(v -> { panel.dialog.dismiss(); switchTab(tabs.indexOf(t)); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            container.addView(row, lp);
         }
-        showTabs();
+        panel.show();
     }
 
     void dismissDialog() {
-        if (tabDialog != null) {
-            tabDialog.dismiss();
-            tabDialog = null;
-        }
         if (overlay != null) {
             try {
                 overlay.dismiss();
@@ -1250,10 +1235,6 @@ public class BrowserActivity extends Activity {
             dismissDialog();
             return;
         }
-        if (tabDialog != null && tabDialog.isShowing()) {
-            dismissDialog();
-            return;
-        }
         WebView web = currentWeb();
         if (web != null && web.canGoBack()) {
             web.goBack();
@@ -1264,6 +1245,11 @@ public class BrowserActivity extends Activity {
             return;
         }
         super.onBackPressed();
+    }
+
+    @Override public void finish() {
+        super.finish();
+        if (!incognito) overridePendingTransition(android.R.anim.fade_in, R.anim.browser_out);
     }
 
     @Override
