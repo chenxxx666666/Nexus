@@ -71,6 +71,7 @@
     margin: 0;
     padding: 0;
     overscroll-behavior: none;
+    overflow: hidden;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -169,8 +170,9 @@
     overflow-y: auto;
     overflow-x: hidden;
     overflow-anchor: none;
+    overscroll-behavior-y: none;
     -webkit-overflow-scrolling: touch;
-    padding: 14px 18px calc(82px + env(safe-area-inset-bottom, 0px));
+    padding: 14px 18px calc(74px + env(safe-area-inset-bottom, 0px));
   }
 
   /* Auto margins collapse on overflow; the clock stays reachable even with many rows. */
@@ -363,6 +365,19 @@
   .suggestion small { margin-left: auto; color: var(--faint); max-width: 50%; }
   .suggestion svg { flex: 0 0 auto; color: var(--blue); }
 
+  /* 同一层淡蓝底色与高光，避免给滚动内容加实时模糊。 */
+  .search-go, .browser-menu-entry {
+    border: 1px solid var(--blue-line);
+    border-radius: 50%;
+    color: var(--blue);
+    background: linear-gradient(165deg, rgba(255,255,255,.65), transparent 50%, rgba(0,122,255,.04)), #e2f0ff;
+    box-shadow: inset 0 1px 1px #fff, inset 0 -1px 3px rgba(0,122,255,.06),
+      0 3px 10px rgba(0,100,210,.12);
+  }
+  html[data-theme="dark"] .search-go, html[data-theme="dark"] .browser-menu-entry {
+    background: linear-gradient(165deg, #304f6b, #1d364f 75%);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.16), 0 3px 10px rgba(0,0,0,.22);
+  }
   .search-go {
     display: grid;
     place-items: center;
@@ -370,11 +385,6 @@
     width: 40px;
     height: 40px;
     padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: #007aff;
-    color: #fff;
-    box-shadow: 0 5px 12px rgba(20, 20, 30, 0.16);
     transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
@@ -382,20 +392,29 @@
   .search-go svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* ---------- 快捷卡片 ---------- */
-  .tiles { flex: 0 0 auto; margin: clamp(20px, 3.6vh, 30px) 0 auto; }
+  /* 保留理想行高，空间不足时各行等量收缩，达到最小行高后才滚动。 */
+  .tiles {
+    --row: 84px;
+    --min-row: 68px;
+    --gap: 10px;
+    flex: 0 1 calc(var(--rows) * (var(--row) + var(--gap)) - var(--gap));
+    min-height: calc(var(--rows) * (var(--min-row) + var(--gap)) - var(--gap));
+    margin: clamp(20px, 3.6vh, 30px) 0 auto;
+  }
 
   .grid {
-    display: flex;
-    flex-wrap: wrap;
-    margin: -5px;
+    display: grid;
+    height: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: var(--gap);
     position: relative;
   }
 
   .tile {
     position: relative;
-    width: calc(25% - 10px);
-    margin: 5px;
-    min-height: 84px;
+    min-height: 0;
+    min-width: 0;
     padding: 0;
     overflow: hidden;
     border: 1px solid var(--tile-border);
@@ -418,7 +437,7 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 10px 6px 9px;
+    padding: 4px 6px;
     color: inherit;
     text-decoration: none;
     -webkit-tap-highlight-color: transparent;
@@ -834,7 +853,7 @@
 
   @media (max-height: 700px) {
     main { padding-top: 12px; }
-    .tile { min-height: 76px; }
+    .tiles { --row: 76px; --min-row: 62px; --gap: 8px; }
     .search-area, .tiles { margin-top: 18px; }
     .clock { font-size: 66px; }
   }
@@ -847,7 +866,15 @@
     .editbar button { padding: 9px 14px; flex-shrink: 0; }
   }
 
-  html.compact .tile { min-height: 66px; }
+  @media (max-height: 640px) {
+    .tiles { --min-row: 56px; --gap: 6px; }
+    .tile-link, .tile-add { gap: 4px; padding-block: 1px; }
+    .tile .tile-icon { width: 26px; height: 26px; }
+    .search-area, .tiles { margin-top: 12px; }
+    .date { margin-top: 4px; }
+    .clock { font-size: 56px; }
+  }
+  html.compact .tiles { --row: 66px; --min-row: 56px; }
   html.compact .tile-link, html.compact .tile-add { gap: 5px; }
   html.compact .tile-icon { width: 26px; height: 26px; border-radius: 8px; font-size: 13px; }
   html.compact .search-area, html.compact .tiles { margin-top: 16px; }
@@ -868,9 +895,7 @@
   }
   .browser-menu-entry {
     position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 4;
-    width: 48px; height: 48px; border-radius: 50%; border: 0;
-    background: #007aff; color: #fff; font-size: 24px; line-height: 1;
-    box-shadow: 0 3px 12px rgba(0,0,0,.16); cursor: pointer;
+    width: 48px; height: 48px; padding: 0; line-height: 1; cursor: pointer;
     transition: transform 180ms var(--ease), opacity 150ms ease;
   }
   .browser-menu-entry:active { transform: scale(.91); }
@@ -1052,21 +1077,25 @@
   var WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
   var DEFAULT_SHORTCUTS = [
-    { name: 'B站', url: 'https://www.bilibili.com/' },
     { name: 'DeepSeek', url: 'https://chat.deepseek.com/' },
-    { name: 'GitHub', url: 'https://github.com/' },
-    { name: 'MCHOSE', url: 'https://www.mchose.com.cn/' },
+    { name: 'B站', url: 'https://www.bilibili.com/' },
+    { name: 'MCHOSE', url: 'https://www.mchose.com.cn/', tone: 'amber' },
+    { name: 'Nowcoder', url: 'https://www.nowcoder.com/', tone: 'slate' },
+    { name: 'Zhihuishu', url: 'https://www.zhihuishu.com/', tone: 'blue' },
+    { name: 'GitHub', url: 'https://github.com/', tone: 'rose' },
+    { name: 'Luogu', url: 'https://www.luogu.com.cn/', tone: 'amber' },
     { name: 'LittleSkin', url: 'https://littleskin.cn/' },
-    { name: 'HENU', url: 'https://www.henu.edu.cn/' },
-    { name: 'HENU XK', url: 'https://xk.henu.edu.cn/' },
+    { name: 'Chaoxing', url: 'https://i.mooc.chaoxing.com/', tone: 'blue' },
+    { name: 'HENU XK', url: 'https://xk.henu.edu.cn/', tone: 'rose' },
+    { name: 'HENU', url: 'https://www.henu.edu.cn/', tone: 'amber' },
+    { name: 'LeetCode', url: 'https://leetcode.cn/', tone: 'slate' },
     { name: 'HENU Kit', url: 'https://henukit.cn/' },
-    { name: 'WE Learn', url: 'https://welearn.sflep.com/' },
-    { name: 'Luogu', url: 'https://www.luogu.com.cn/' },
-    { name: 'Chaoxing', url: 'https://i.mooc.chaoxing.com/' },
-    { name: 'Zhihuishu', url: 'https://www.zhihuishu.com/' },
-    { name: 'Nowcoder', url: 'https://www.nowcoder.com/' },
-    { name: 'LeetCode', url: 'https://leetcode.cn/' }
+    { name: 'WE Learn', url: 'https://welearn.sflep.com/', tone: 'rose' }
   ];
+
+  function defaultShortcuts() {
+    return DEFAULT_SHORTCUTS.map(function (item) { return Object.assign({}, item); });
+  }
 
   /* =========================================================
      主题
@@ -1165,6 +1194,14 @@
   });
 
   setEngine(selectedEngine, false);
+
+  // Native settings share the live homepage. Keep its state without a reload.
+  window.__nexusHomeTheme = function (dark) {
+    themeMode = dark ? 'dark' : 'light';
+    store.set(KEY_THEME, themeMode);
+    applyTheme();
+  };
+  window.__nexusHomeEngine = function (bing) { setEngine(bing ? 'bing' : 'baidu', true); };
 
   /* =========================================================
      链接处理
@@ -1361,13 +1398,20 @@
     /* 从旧版起始页（my_bookmarks）迁移一次 */
     if (list === null) list = parseShortcutList(store.get('my_bookmarks'));
 
-    if (list === null) {
-      list = DEFAULT_SHORTCUTS.map(function (item) { return { name: item.name, url: item.url }; });
+    // Only migrate an untouched 1.21 grid once. Never reorder an edited list or a later backup.
+    var layoutKey = 'nexus.layout.122';
+    var legacyOrder = [1, 0, 5, 2, 7, 10, 9, 12, 13, 6, 8, 4, 3, 11];
+    var untouched = !store.get(layoutKey) && list && list.length === legacyOrder.length &&
+      list.every(function (item, i) {
+        var card = DEFAULT_SHORTCUTS[legacyOrder[i]];
+        return !item.tone && item.name === card.name && item.url === card.url;
+      });
+    if (list === null || untouched) {
+      list = defaultShortcuts();
       shortcuts = list;
-      saveShortcuts(true);
-      return list;
+      if (!saveShortcuts(true)) return list;
     }
-
+    if (!store.get(layoutKey)) store.set(layoutKey, '1');
     return list;
   }
 
@@ -1569,6 +1613,7 @@
       });
       existing.forEach(function (node) { node.remove(); });
       nodes.push(add);
+      grid.parentNode.style.setProperty('--rows', Math.ceil(nodes.length / 4));
       nodes.forEach(function (node, i) {
         if (node !== grid.children[i]) grid.insertBefore(node, grid.children[i] || null);
       });
@@ -2258,7 +2303,7 @@
 
     wrap.appendChild(rowButton('恢复默认快捷方式', '›', function () {
       if (!window.confirm('恢复默认快捷方式？当前卡片、颜色和排序将被替换。')) return;
-      shortcuts = DEFAULT_SHORTCUTS.map(function (item) { return { name: item.name, url: item.url }; });
+      shortcuts = defaultShortcuts();
       saveShortcuts(true);
       renderTiles();
       toast('已恢复默认卡片');
@@ -2268,7 +2313,7 @@
     var about = document.createElement('p');
     about.className = 'sub';
     about.style.marginTop = '18px';
-    about.textContent = '版本 1.21 · 数据保存在本机';
+    about.textContent = '版本 1.22 · 数据保存在本机';
     wrap.appendChild(about);
 
     var close = document.createElement('div');

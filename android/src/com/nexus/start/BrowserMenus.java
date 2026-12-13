@@ -20,7 +20,7 @@ final class BrowserMenus {
     private BrowserMenus() {}
 
     static void show(BrowserActivity a) {
-        String host = a.hostOf(a.currentUrl());
+        String host = a.isHome() ? "" : a.hostOf(a.currentUrl());
         Sheet menu = new Sheet(a, "Nexus 菜单", host.isEmpty() ? (a.incognito ? "无痕窗口" : "浏览工具") : host);
         menu.group("浏览");
         menu.action("新建标签页", null, a::openBlankTab);
@@ -45,7 +45,7 @@ final class BrowserMenus {
         menu.action("扫一扫", "相机或相册识别", a::startScan);
         menu.group("浏览器");
         if (!a.incognito) menu.action("浏览器设置", null, () -> settings(a));
-        menu.action("回到起始页", null, a::finish);
+        menu.action("回到起始页", null, () -> { if (!a.isHome()) a.finish(); });
         menu.show();
     }
 
@@ -191,6 +191,7 @@ final class BrowserMenus {
             };
             scrolling.addView(body);
             dialog.setContentView(scrolling);
+            dialog.setCanceledOnTouchOutside(true);
             a.dismissDialog();
             a.overlay = dialog;
             dialog.setOnDismissListener(d -> { if (a.overlay == dialog) a.overlay = null; });
@@ -198,6 +199,7 @@ final class BrowserMenus {
             if (window != null) {
                 window.setWindowAnimations(R.style.NexusPanelMotion);
                 window.setGravity(Gravity.BOTTOM);
+                if (a.isHome()) window.setDimAmount(.22f);
                 window.setBackgroundDrawableResource(android.R.color.transparent);
                 window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);

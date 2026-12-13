@@ -239,8 +239,7 @@ final class SearchProviders {
         }
 
         private void chooseBuiltIn(String engine) {
-            a.engine = engine;
-            Prefs.setEngine(a, engine);
+            a.changeEngine(engine);
             prefs.edit().remove(SELECTED).apply();
             render();
         }

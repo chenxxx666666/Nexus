@@ -54,7 +54,7 @@ public class BrowserActivity extends Activity {
 
     public static final String EXTRA_URL = "nexus.url";
     public static final String EXTRA_ENGINE = "nexus.engine";
-    public static final String EXTRA_PANEL = "nexus.panel";
+    static final String EXTRA_NEW_TAB = "nexus.newTab";
     static final int MAX_TABS = 20;
 
     static final int LIGHT_PAGE = 0xFFFFFFFF;
@@ -113,13 +113,22 @@ public class BrowserActivity extends Activity {
             return;
         }
         engine = Prefs.getEngine(this);
+        paintPalette();
+        createContent(savedInstanceState);
+    }
+
+    // The launcher shares native panels, but never consumes browser intents or creates a tab.
+    protected void createContent(Bundle savedInstanceState) {
         String extraEngine = getIntent().getStringExtra(EXTRA_ENGINE);
         if (extraEngine != null && !extraEngine.isEmpty()) {
             engine = extraEngine;
             Prefs.setEngine(this, extraEngine);
         }
-        paintPalette();
         buildUi();
+        if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_NEW_TAB, false)) {
+            openBlankTab();
+            return;
+        }
 
         String url = getIntent().getStringExtra(EXTRA_URL);
         if (url == null || url.trim().isEmpty()) url = "about:blank";
@@ -135,21 +144,15 @@ public class BrowserActivity extends Activity {
             }
             switchTab(Math.min(tabs.size() - 1, Math.max(0, savedInstanceState.getInt("active_tab"))));
         }
-        if (savedInstanceState == null) {
-            String panel = getIntent().getStringExtra(EXTRA_PANEL);
-            if ("downloads".equals(panel)) showDownloads();
-            else if ("tabs".equals(panel)) showTabs();
-            else if ("history".equals(panel)) showHistory();
-            else if ("menu".equals(panel)) showMore();
-        }
     }
 
+    protected boolean isHome() { return false; }
     protected boolean isPrivateWindow() { return false; }
     protected boolean prepareProfile() { return true; }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        if (incognito) return;
+        if (incognito || isHome()) return;
         ArrayList<String> urls = new ArrayList<>();
         ArrayList<String> titles = new ArrayList<>();
         for (Tab t : tabs) {
@@ -160,6 +163,16 @@ public class BrowserActivity extends Activity {
         out.putStringArrayList("open_tabs", urls);
         out.putStringArrayList("tab_titles", titles);
         out.putInt("active_tab", current);
+    }
+
+    void changeTheme(boolean value) {
+        Prefs.setDark(this, value);
+        recreate();
+    }
+
+    void changeEngine(String value) {
+        engine = value;
+        Prefs.setEngine(this, value);
     }
 
     void paintPalette() {
@@ -343,10 +356,14 @@ public class BrowserActivity extends Activity {
         fab.setGravity(Gravity.CENTER);
         fab.setText("⋯");
         fab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        fab.setTextColor(dark ? 0xFF102331 : 0xFFFFFFFF);
+        fab.setTextColor(dark ? ACCENT_DARK : 0xFF0075E8);
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0xF52D4D69, 0xF51C364F} : new int[]{0xF5EEF8FF, 0xF5D6EAFF});
+        glass.setShape(GradientDrawable.OVAL);
+        glass.setStroke(dp(1), dark ? 0x7364D2FF : 0x48007AFF);
         fab.setBackground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf(0x50FFFFFF), pill(accent, 24), pill(0xFFFFFFFF, 24)));
-        fab.setElevation(dp(4));
+                ColorStateList.valueOf(0x22007AFF), glass, null));
+        fab.setElevation(dp(3));
         fab.setContentDescription("浏览器二级菜单");
         fab.setOnClickListener(v -> showMore());
         rootView.addView(fab, fabLp);
@@ -594,6 +611,7 @@ public class BrowserActivity extends Activity {
                 }).show();
     }
     void confirmCloseAllTabs() {
+        if (tabs.isEmpty()) { toast("没有打开的标签页"); return; }
         new AlertDialog.Builder(this).setTitle("关闭全部标签并返回起始页？").setNegativeButton("取消", null)
                 .setPositiveButton("关闭全部", (d,w) -> finish()).show();
     }
@@ -1249,7 +1267,7 @@ public class BrowserActivity extends Activity {
 
     @Override public void finish() {
         super.finish();
-        if (!incognito) overridePendingTransition(android.R.anim.fade_in, R.anim.browser_out);
+        if (!incognito && !isHome()) overridePendingTransition(android.R.anim.fade_in, R.anim.browser_out);
     }
 
     @Override

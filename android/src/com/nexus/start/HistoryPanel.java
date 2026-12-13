@@ -328,7 +328,7 @@ final class HistoryPanel {
             return;
         }
         BrowserActivity.Tab tab = a.tab();
-        if (tab == null || a.incognito || tab.priv) return;
+        if (a.incognito || (tab == null ? !a.isHome() : tab.priv)) return;
         hideKeyboard();
         dialog.dismiss();
         a.loadUrl(entry.item.url);

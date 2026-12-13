@@ -104,7 +104,7 @@ async function gestures(browser) {
 
   await page.fill('#searchInput', 'henu');
   assert.equal(await page.locator('.suggestion').count(), 3);
-  await page.locator('.suggestion').nth(1).tap();
+  await page.locator('.suggestion').first().tap();
   assert.equal(await page.evaluate(() => opens.at(-1)), 'https://xk.henu.edu.cn/');
   await page.fill('#searchInput', 'github');
   await page.keyboard.press('ArrowDown');
@@ -152,7 +152,7 @@ async function clockAndTones(browser) {
   const save = () => page.tap('#sheet .btn-primary');
   const preview = page.locator('.editor-title .tile-icon');
   const openFirst = () => first.locator('.tile-link').tap();
-  assert.equal(await first.getAttribute('data-tone'), 'rose');
+  assert.equal(await first.getAttribute('data-tone'), 'blue');
   await page.tap('#editBtn');
   await openFirst();
   assert.ok(await page.getByRole('radio', {name:'自动'}).isChecked());
@@ -162,7 +162,7 @@ async function clockAndTones(browser) {
     assert.equal(await preview.getAttribute('data-tone'), tone);
   }
   await pick('取消');
-  assert.equal(await first.getAttribute('data-tone'), 'rose');
+  assert.equal(await first.getAttribute('data-tone'), 'blue');
   await openFirst();
   await pick('橙色');
   await save();
@@ -219,6 +219,82 @@ async function clockAndTones(browser) {
   console.log('PASS shortcut color backup, restore and legacy or unknown tone fallback');
 }
 
+async function defaultLayout(browser) {
+  const page = await home(browser, 360, 768, false, true, true);
+  const expected = ['DeepSeek','B站','MCHOSE','Nowcoder','Zhihuishu','GitHub','Luogu','LittleSkin',
+    'Chaoxing','HENU XK','HENU','LeetCode','HENU Kit','WE Learn'];
+  const cards = page.locator('.tile:not(.tile-add)');
+  const verify = async () => {
+    assert.deepEqual(await cards.locator('.tile-label').allTextContents(), expected);
+    assert.deepEqual(await cards.evaluateAll(els => els.map(el => el.dataset.tone)),
+      expected.map((_, i) => ['blue','rose','amber','slate'][i % 4]));
+  };
+  await verify();
+  const initial = await page.evaluate(() => JSON.parse(localStorage.getItem('nexus.shortcuts.v1')));
+  const old = ['B站','DeepSeek','GitHub','MCHOSE','LittleSkin','HENU','HENU XK','HENU Kit',
+    'WE Learn','Luogu','Chaoxing','Zhihuishu','Nowcoder','LeetCode'].map(name =>
+      ({name, url: initial.find(x => x.name === name).url}));
+  const seed = async list => {
+    await page.evaluate(data => {
+      localStorage.clear();
+      localStorage.setItem('nexus.shortcuts.v1', JSON.stringify(data));
+    }, list);
+    await page.reload();
+  };
+  await seed(old);
+  await verify();
+  old[1].tone = 'slate';
+  await seed(old);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('nexus.shortcuts.v1'))), old);
+  await page.tap('#moreBtn');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByText('恢复默认快捷方式', {exact:true}).tap();
+  await page.reload();
+  await verify();
+  await page.close();
+  console.log('PASS 14 default names and colors, clean upgrade, preserving edits and reset');
+}
+
+async function viewportFit(browser) {
+  const page = await home(browser, 360, 768, false, true, true);
+  const cdp = await page.context().newCDPSession(page);
+  const swipeUp = async () => {
+    for (let y = 560; y >= 380; y -= 30) {
+      await cdp.send('Input.dispatchTouchEvent', {type: y === 560 ? 'touchStart' : 'touchMove',
+        touchPoints: [{x: 140, y, id: 1}]});
+    }
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  };
+  const main = page.locator('main');
+  const overflow = () => main.evaluate(m => m.scrollHeight - m.clientHeight);
+  for (const [width, height] of [[320,568],[360,640],[360,701],[360,761],[390,844],[412,915],[360,768]]) {
+    await page.setViewportSize({width,height});
+    assert.equal(await overflow(), 0, `four rows at ${width}x${height}`);
+    const add = await page.locator('.tile-add').boundingBox();
+    const fab = await page.locator('#browserMenuEntry').boundingBox();
+    assert.ok(add.y + add.height < height && (fab.y < add.y || fab.y > add.y + add.height));
+  }
+  await swipeUp();
+  assert.equal(await main.evaluate(m => m.scrollTop), 0);
+  await page.evaluate(() => { window.__nexusHomeTheme(true); window.__nexusHomeEngine(true); });
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+  assert.equal(await page.locator('.engine-switch').getAttribute('data-active'), 'bing');
+  await page.evaluate(() => localStorage.setItem('nexus.shortcuts.v1', JSON.stringify(
+    Array.from({length:19}, (_,i) => ({name:'Item '+i, url:'https://example.com/'+i})))));
+  await page.reload();
+  assert.ok(await overflow() > 0);
+  await swipeUp();
+  await page.waitForFunction(() => document.querySelector('main').scrollTop > 0);
+  await main.evaluate(m => m.scrollTop = m.scrollHeight);
+  const add = await page.locator('.tile-add').boundingBox();
+  assert.ok(add.y + add.height < (await page.locator('#browserMenuEntry').boundingBox()).y);
+  await page.setViewportSize({width:412,height:915});
+  assert.equal(await overflow(), 0);
+  assert.equal(await main.evaluate(m => m.scrollTop), 0);
+  await page.close();
+  console.log('PASS four fixed rows, five-row overflow and resize, menu clearance, live native settings');
+}
+
 async function history(browser) {
   const page = await home(browser, 320, 568, true, true, false);
   await page.evaluate(() => localStorage.setItem('nexus.history.v1', JSON.stringify(
@@ -243,6 +319,8 @@ async function history(browser) {
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.BROWSER_PATH});
   try {
+    await defaultLayout(browser);
+    await viewportFit(browser);
     await gestures(browser);
     await history(browser);
     await clockAndTones(browser);

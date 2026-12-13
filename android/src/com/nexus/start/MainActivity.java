@@ -1,7 +1,6 @@
 package com.nexus.start;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,26 +15,22 @@ import android.widget.Toast;
 
 
 
-public class MainActivity extends Activity {
+public class MainActivity extends BrowserActivity {
 
     private static final int COLOR_LIGHT = 0xFFFFFFFF;
     private static final int NAV_LIGHT = 0xFFF5F5F7;
     private static final int COLOR_DARK = 0xFF2A2A2E;
     private static final String ENTRY = "file:///android_asset/index.html";
-    private static final int REQ_SCAN = 1001;
-
     private WebView webView;
-    private boolean dark = false;
-    private ScanRouter scanRouter;
+
+    @Override protected boolean isHome() { return true; }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
-        dark = Prefs.isDark(this);
+    protected void createContent(Bundle savedInstanceState) {
         webView = new WebView(this);
         webView.setBackgroundColor(dark ? COLOR_DARK : COLOR_LIGHT);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
@@ -70,7 +65,7 @@ public class MainActivity extends Activity {
     }
 
     void openBrowserPanel(String panel) {
-        if (!"menu".equals(panel) && !"history".equals(panel) && !"clear_history".equals(panel)) return;
+        if (isFinishing() || isDestroyed() || (overlay != null && overlay.isShowing())) return;
         if ("clear_history".equals(panel)) {
             new android.app.AlertDialog.Builder(this).setTitle("清空浏览历史？")
                     .setMessage("只删除浏览记录，保留书签、下载和快捷卡片。")
@@ -78,9 +73,18 @@ public class MainActivity extends Activity {
                         Store.clearHistory(this);
                         Toast.makeText(this, "浏览历史已清空", Toast.LENGTH_SHORT).show();
                     }).show();
-            return;
+        } else if ("history".equals(panel)) {
+            showHistory();
+        } else if ("menu".equals(panel)) {
+            engine = Prefs.getEngine(this);
+            showMore();
         }
-        startActivity(new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_PANEL, panel));
+    }
+
+    @Override void loadUrl(String url) { openInBrowser(url, null); }
+
+    @Override void openBlankTab() {
+        startActivity(new Intent(this, BrowserActivity.class).putExtra(EXTRA_NEW_TAB, true));
         overridePendingTransition(R.anim.browser_in, android.R.anim.fade_out);
     }
 
@@ -101,22 +105,25 @@ public class MainActivity extends Activity {
         }
     }
 
-    void startScan() {
-        try {
-            startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN);
-        } catch (Exception e) {
-            Toast.makeText(this, "扫码不可用", Toast.LENGTH_SHORT).show();
-        }
-    }
-
     /** 扫码结果里 WiFi/名片/系统协议这类内容，按类型交给原生处理。 */
     void handleScan(String text) {
         if (scanRouter == null) scanRouter = new ScanRouter(this);
         scanRouter.route(text);
     }
 
+    @Override void changeTheme(boolean value) {
+        applyBars(value);
+        webView.evaluateJavascript("window.__nexusHomeTheme(" + value + ")", null);
+    }
+
+    @Override void changeEngine(String value) {
+        super.changeEngine(value);
+        webView.evaluateJavascript("window.__nexusHomeEngine(" + "bing".equals(value) + ")", null);
+    }
+
     void applyBars(boolean isDark) {
         dark = isDark;
+        paintPalette();
         Prefs.setDark(this, isDark);
         int color = isDark ? COLOR_DARK : COLOR_LIGHT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -149,20 +156,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView == null) {
+        if (webView == null || (overlay != null && overlay.isShowing())) {
             super.onBackPressed();
             return;
         }
         webView.evaluateJavascript("(window.__nexusBack ? window.__nexusBack() : '0')", new BackCallback(this));
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (scanRouter != null && scanRouter.onActivityResult(requestCode, resultCode, data)) return;
-        if (requestCode == REQ_SCAN && resultCode == RESULT_OK && data != null) {
-            handleScan(data.getStringExtra(ScanActivity.EXTRA_TEXT));
-        }
     }
 
     @Override

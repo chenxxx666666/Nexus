@@ -267,8 +267,7 @@ final class MenuPanel {
         wrap.addView(row(a, "搜索引擎", "baidu".equals(a.engine) ? "百度" : "必应", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                a.engine = "baidu".equals(a.engine) ? "bing" : "baidu";
-                Prefs.setEngine(a, a.engine);
+                a.changeEngine("baidu".equals(a.engine) ? "bing" : "baidu");
                 a.toast("已切换到 " + ("baidu".equals(a.engine) ? "百度" : "必应"));
                 dismiss(dialog);
                 showSettings(a);
@@ -287,9 +286,8 @@ final class MenuPanel {
         wrap.addView(row(a, "深色模式", dark ? "已开启" : "已关闭", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Prefs.setDark(a, !dark);
                 dismiss(dialog);
-                a.recreate();
+                a.changeTheme(!dark);
             }
         }, null));
 
@@ -320,7 +318,7 @@ final class MenuPanel {
             }
         }, null));
 
-        wrap.addView(row(a, "回到起始页", "带着卡片和时钟的那一页", new View.OnClickListener() {
+        if (!a.isHome()) wrap.addView(row(a, "回到起始页", "带着卡片和时钟的那一页", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 a.finish();
