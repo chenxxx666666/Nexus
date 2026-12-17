@@ -22,6 +22,7 @@ public class MainActivity extends BrowserActivity {
     private static final int COLOR_DARK = 0xFF2A2A2E;
     private static final String ENTRY = "file:///android_asset/index.html";
     private WebView webView;
+    private AppUpdate updates;
 
     @Override protected boolean isHome() { return true; }
 
@@ -62,6 +63,24 @@ public class MainActivity extends BrowserActivity {
         scanRouter = new ScanRouter(this);
         applyBars(dark);
         webView.loadUrl(ENTRY);
+        updates = new AppUpdate(this);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (updates != null) updates.resume();
+    }
+
+    @Override protected void onPause() {
+        if (updates != null) updates.pause();
+        super.onPause();
+    }
+
+    void whenHomeIdle(Runnable action) {
+        if (webView == null) return;
+        webView.evaluateJavascript("!!window.__nexusHomeIdle && window.__nexusHomeIdle()", value -> {
+            if ("true".equals(value) && !isFinishing() && !isDestroyed() && hasWindowFocus()) action.run();
+        });
     }
 
     void openBrowserPanel(String panel) {
@@ -85,7 +104,7 @@ public class MainActivity extends BrowserActivity {
 
     @Override void openBlankTab() {
         startActivity(new Intent(this, BrowserActivity.class).putExtra(EXTRA_NEW_TAB, true));
-        overridePendingTransition(R.anim.browser_in, android.R.anim.fade_out);
+        overridePendingTransition(R.anim.browser_in, R.anim.home_exit);
     }
 
     /** 站内链接在应用内置浏览器里打开，不再跳到系统浏览器。 */
@@ -99,7 +118,7 @@ public class MainActivity extends BrowserActivity {
             intent.putExtra(BrowserActivity.EXTRA_URL, target);
             if (engine != null) intent.putExtra(BrowserActivity.EXTRA_ENGINE, engine);
             startActivity(intent);
-            overridePendingTransition(R.anim.browser_in, android.R.anim.fade_out);
+            overridePendingTransition(R.anim.browser_in, R.anim.home_exit);
         } catch (Exception e) {
             Toast.makeText(this, "打开失败", Toast.LENGTH_SHORT).show();
         }
@@ -253,6 +272,11 @@ public class MainActivity extends BrowserActivity {
         @JavascriptInterface
         public void openBrowserPanel(String panel) {
             activity.runOnUiThread(() -> activity.openBrowserPanel(panel));
+        }
+
+        @JavascriptInterface
+        public void checkUpdates() {
+            activity.runOnUiThread(() -> activity.updates.check(true));
         }
 
         @JavascriptInterface

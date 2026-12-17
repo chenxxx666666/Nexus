@@ -14,7 +14,7 @@ async function home(browser, width, height, dark, reduced, native) {
   if (native) await page.addInitScript(() => {
     window.opens = [];
     window.NexusBridge = {openInBrowser: u => opens.push(u), openBrowserPanel: p => opens.push(p),
-      scan: () => opens.push('scan'), migrateHistory() {}};
+      scan: () => opens.push('scan'), checkUpdates: () => opens.push('update'), migrateHistory() {}};
   });
   await page.goto(url);
   await page.waitForFunction(() => document.getAnimations().length === 0);
@@ -80,7 +80,7 @@ async function gestures(browser) {
   await page.getByText('深色', {exact:true}).tap();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.evaluate(() => window.__nexusBack()), '1');
-  assert.equal(await page.locator('#sheet h2').textContent(), 'Nexus');
+  assert.equal(await page.locator('#sheet > :last-child h2').textContent(), '首页设置');
   for (const distance of [16, 154]) {
     await page.waitForTimeout(320);
     const handle = await page.locator('.sheet-handle').boundingBox();
@@ -295,6 +295,47 @@ async function viewportFit(browser) {
   console.log('PASS four fixed rows, five-row overflow and resize, menu clearance, live native settings');
 }
 
+async function keyboard(browser) {
+  for (const [width,height] of [[360,768],[320,568],[412,915]]) {
+    const page = await home(browser,width,height,false,true,true);
+    const measure = () => page.evaluate(() => ['.clock','.tile','.tile-icon','#searchForm','.topbar'].map(s => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return [r.width,r.height,r.x];
+    }));
+    const initial = await measure();
+    for (let i=0; i<2; i++) {
+      await page.focus('#searchInput');
+      for (const h of [height-35, height-126, Math.floor(height*.56)]) {
+        await page.setViewportSize({width,height:h});
+        await page.waitForFunction(h => document.documentElement.style.getPropertyValue('--ime')===h+'px',height-h);
+        assert.deepEqual(await measure(), initial);
+      }
+      assert.equal(await page.evaluate(() => __nexusHomeIdle()),false);
+      await page.fill('#searchInput','henu');
+      await page.waitForFunction(() => suggestions.getBoundingClientRect().bottom <= innerHeight);
+      assert.equal(await page.locator('.suggestion').count(),3);
+      if (width >= 360) assert.equal(await page.locator('main').evaluate(m => m.scrollTop),0);
+      await page.keyboard.press('ArrowUp');
+      await page.waitForFunction(() => document.querySelector('[aria-selected=true]').getBoundingClientRect().bottom <= innerHeight);
+      await page.fill('#searchInput','');
+      await page.locator('#searchInput').blur();
+      await page.setViewportSize({width,height:height-100});
+      await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--ime')==='100px');
+      assert.deepEqual(await measure(),initial);
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(() => __nexusHomeIdle());
+      assert.deepEqual(await measure(),initial);
+      assert.equal(await page.locator('main').evaluate(m => m.scrollTop),0);
+    }
+    await page.getByRole('button',{name:'首页设置'}).tap();
+    await page.getByText('检查更新',{exact:true}).tap();
+    await page.getByRole('button',{name:'浏览器菜单'}).tap();
+    assert.deepEqual(await page.evaluate(() => opens),['update','menu']);
+    await page.close();
+  }
+  console.log('PASS repeated keyboard resize, stable geometry, suggestion clearance, separate settings and menu');
+}
+
 async function history(browser) {
   const page = await home(browser, 320, 568, true, true, false);
   await page.evaluate(() => localStorage.setItem('nexus.history.v1', JSON.stringify(
@@ -321,6 +362,7 @@ async function history(browser) {
   try {
     await defaultLayout(browser);
     await viewportFit(browser);
+    await keyboard(browser);
     await gestures(browser);
     await history(browser);
     await clockAndTones(browser);

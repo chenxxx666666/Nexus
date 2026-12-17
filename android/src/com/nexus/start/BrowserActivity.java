@@ -1267,7 +1267,7 @@ public class BrowserActivity extends Activity {
 
     @Override public void finish() {
         super.finish();
-        if (!incognito && !isHome()) overridePendingTransition(android.R.anim.fade_in, R.anim.browser_out);
+        if (!incognito && !isHome()) overridePendingTransition(R.anim.home_enter, R.anim.browser_out);
     }
 
     @Override
